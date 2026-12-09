@@ -8,7 +8,7 @@
                     [--note "<one line>"]
   offload.py task-start [--size S|M|L] [--pieces N] [--arm skill|direct]
   offload.py task-end <task> [--thread <thread id>]
-  offload.py rate <task> <usable|fixed|redone> <better|same|worse>
+  offload.py rate <task> <usable|fixed|redone> [better|same|worse]
   offload.py report
 
 Data lives in $OFFLOAD_DATA, else $XDG_DATA_HOME/offload-task, else
@@ -18,7 +18,8 @@ Data lives in $OFFLOAD_DATA, else $XDG_DATA_HOME/offload-task, else
   tasks.jsonl   one line per task event: start, end, rate (append-only)
   history.csv   legacy per-model averages from before runs.jsonl (read-only)
 
-With --child or --thread, minutes and tokens come from T3 Code's local state
+With --child (record) or --thread (task-end, read by report), minutes, tokens
+and your follow-up messages come from T3 Code's local state
 ($T3_STATE_DB, else ~/.t3/userdata/statev2.sqlite), opened read-only. Anything
 missing there is left out; it never blocks a record.
 """
@@ -132,19 +133,27 @@ def t3_connect():
 
 
 def turn_tokens(con, thread, lo=None, hi=None):
-    """Fresh input and output tokens over a thread's provider turns."""
-    sql = ("select json_extract(payload_json,'$.turnTokenUsage') from "
+    """Fresh input and output tokens over a thread's turns that overlap lo..hi.
+
+    Returns (fresh, out, complete); complete is False while an overlapping turn
+    is still running, because its usage is not written yet.
+    """
+    sql = ("select completed_at, json_extract(payload_json,'$.turnTokenUsage') from "
            "orchestration_v2_projection_provider_turns where thread_id=?")
     args = [thread]
     if lo:
-        sql += " and started_at>=? and started_at<=?"
-        args += [lo, hi]
+        sql += " and started_at<=? and coalesce(completed_at, ?)>=?"
+        args += [hi, hi, lo]
     fresh = out = 0
-    for (raw,) in con.execute(sql, args):
+    complete = True
+    for done, raw in con.execute(sql, args):
+        complete = complete and bool(done)
         u = json.loads(raw) if raw else {}
+        other = u.get("otherUsage") or {}  # the harness's own subagents
         fresh += max((u.get("inputTokens") or 0) - (u.get("cachedInputTokens") or 0), 0)
-        out += (u.get("outputTokens") or 0) + ((u.get("otherUsage") or {}).get("outputTokens") or 0)
-    return fresh, out
+        fresh += other.get("inputTokens") or 0
+        out += (u.get("outputTokens") or 0) + (other.get("outputTokens") or 0)
+    return fresh, out, complete
 
 
 def child_stats(child):
@@ -157,8 +166,8 @@ def child_stats(child):
         stats = {}
         if row and row[0] and row[1]:
             stats["minutes"] = round((parse_ts(row[1]) - parse_ts(row[0])).total_seconds() / 60, 1)
-        fresh, out = turn_tokens(con, child)
-        if fresh or out:
+        fresh, out, complete = turn_tokens(con, child)
+        if complete and (fresh or out):
             stats["fresh_tokens"], stats["out_tokens"] = fresh, out
         return stats
     except (sqlite3.Error, ValueError):
@@ -167,27 +176,38 @@ def child_stats(child):
         con.close()
 
 
-def thread_stats(thread, start, end):
-    """Your follow-up messages and parent plus child tokens between start and end."""
+def thread_stats(t):
+    """Follow-ups and tokens for a closed task, read when the report runs.
+
+    Tokens cover the parent's turns that overlap the task plus the children it
+    started; they are left out while any of those turns is still running.
+    Follow-ups are your messages after task-start up to the rating, not counting
+    the rating message itself.
+    """
     con = t3_connect()
     if not con:
         return {}
+    thread, start, end = t["thread"], t["start"], t["end"]
     try:
-        stats = {"followups": con.execute(
-            "select count(*) from orchestration_v2_projection_messages where thread_id=? "
-            "and role='user' and created_at>? and created_at<=? "
-            "and json_extract(payload_json,'$.createdBy')='user' "
-            "and json_extract(payload_json,'$.delegatedCompletion') is null "
-            "and json_extract(payload_json,'$.notification') is null",
-            (thread, start, end)).fetchone()[0]}
-        fresh, out = turn_tokens(con, thread, start, end)
+        stats = {}
+        if t.get("rated"):
+            sent = con.execute(
+                "select count(*) from orchestration_v2_projection_messages where thread_id=? "
+                "and role='user' and created_at>? and created_at<=? "
+                "and json_extract(payload_json,'$.createdBy')='user' "
+                "and json_extract(payload_json,'$.delegatedCompletion') is null "
+                "and json_extract(payload_json,'$.notification') is null",
+                (thread, start, t["rated"])).fetchone()[0]
+            stats["followups"] = max(sent - 1, 0)
+        fresh, out, complete = turn_tokens(con, thread, start, end)
         for (child,) in con.execute(
                 "select child_thread_id from orchestration_v2_projection_subagents "
                 "where thread_id=? and started_at>=? and started_at<=? and child_thread_id is not null",
                 (thread, start, end)):
-            f, o = turn_tokens(con, child)
-            fresh, out = fresh + f, out + o
-        stats["tokens"] = fresh + out
+            f, o, c = turn_tokens(con, child)
+            fresh, out, complete = fresh + f, out + o, complete and c
+        if complete:
+            stats["tokens"] = fresh + out
         return stats
     except (sqlite3.Error, ValueError):
         return {}
@@ -379,17 +399,21 @@ def cmd_task_end(args):
         event["minutes"] = round((parse_ts(event["at"]) - parse_ts(t["start"])).total_seconds() / 60, 1)
         if args.thread:
             event["thread"] = args.thread
-            event.update(thread_stats(args.thread, t["start"], event["at"]))
         append_jsonl(TASKS, event)
     print(json.dumps({k: v for k, v in event.items() if k != "event"}))
 
 
 def cmd_rate(args):
     with locked():
-        require_task(args.task)
-        append_jsonl(TASKS, {"event": "rate", "task": args.task, "at": now(),
-                             "result": args.result, "vs": args.vs})
-    print(f"rated {args.task}: {args.result}, {args.vs} than working without the skill")
+        t = require_task(args.task)
+        event = {"event": "rate", "task": args.task, "at": now(), "result": args.result}
+        if t["arm"] == "skill":
+            if not args.vs:
+                sys.exit("error: a skill task also needs better, same or worse")
+            event["vs"] = args.vs
+        append_jsonl(TASKS, event)
+    print(f"rated {args.task}: {args.result}"
+          + (f", {args.vs} than working without the skill" if "vs" in event else ""))
 
 
 def summarize(ts):
@@ -397,7 +421,8 @@ def summarize(ts):
     out = {"n": len(ts), "ended": sum("end" in t for t in ts), "rated": len(rated)}
     if rated:
         out["result"] = statistics.mean(RESULT_POINTS[t["result"]] for t in rated)
-        out["better"] = sum(t["vs"] == "better" for t in rated) / len(rated)
+        if any("vs" in t for t in rated):
+            out["better"] = sum(t.get("vs") == "better" for t in rated) / len(rated)
     for key in ("minutes", "followups", "tokens"):
         vals = [t[key] for t in ts if t.get(key) is not None]
         if vals:
@@ -408,7 +433,8 @@ def summarize(ts):
 def describe(name, s):
     parts = [f"{name}: {s['n']} started, {s['ended']} ended, {s['rated']} rated"]
     if "result" in s:
-        parts.append(f"result {s['result']:.2f}/3, {s['better']:.0%} rated better")
+        parts.append(f"result {s['result']:.2f}/3"
+                     + (f", {s['better']:.0%} rated better" if "better" in s else ""))
     for key, unit in (("minutes", " min"), ("followups", " follow-ups"), ("tokens", " tokens")):
         if key in s:
             parts.append(f"median {s[key]:,.0f}{unit}")
@@ -427,13 +453,16 @@ def verdict(skill, direct):
               and skill["minutes"] <= 0.75 * direct["minutes"])
     calmer = ("followups" in skill and "followups" in direct
               and skill["followups"] < direct["followups"])
-    preferred = skill["better"] >= 0.6
+    preferred = skill.get("better", 0) >= 0.6
     affordable = not ("tokens" in skill and "tokens" in direct) or skill["tokens"] <= 2 * direct["tokens"]
     return "keep" if (faster or calmer or preferred) and affordable else "simplify"
 
 
 def cmd_report(_args):
     tasks = [t for t in load_tasks().values() if "start" in t]
+    for t in tasks:
+        if t.get("thread") and t.get("end"):
+            t.update(thread_stats(t))
     trial = [t for t in tasks if t.get("trial")]
     print(f"tasks: {len(tasks)} ({len(trial)}/{TRIAL_TASKS} in the trial, "
           f"{sum(bool(t.get('forced')) for t in tasks)} with a forced arm)")
@@ -492,7 +521,8 @@ def main():
     p = sub.add_parser("rate", help="the user's verdict on a task")
     p.add_argument("task")
     p.add_argument("result", choices=list(RESULT_POINTS))
-    p.add_argument("vs", choices=["better", "same", "worse"])
+    p.add_argument("vs", nargs="?", choices=["better", "same", "worse"],
+                   help="skill tasks only: compared with working without the skill")
     p.set_defaults(func=cmd_rate)
 
     sub.add_parser("report", help="compare the trial's arms").set_defaults(func=cmd_report)
