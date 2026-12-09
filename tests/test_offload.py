@@ -91,7 +91,7 @@ class OffloadTest(unittest.TestCase):
         con = sqlite3.connect(self.db)
         con.executescript("""
           create table orchestration_v2_projection_subagents(thread_id, child_thread_id, started_at, completed_at);
-          create table orchestration_v2_projection_provider_turns(thread_id, started_at, payload_json);
+          create table orchestration_v2_projection_provider_turns(thread_id, started_at, completed_at, payload_json);
           create table orchestration_v2_projection_messages(thread_id, role, created_at, payload_json);
         """)
         usage = lambda i, c, o: json.dumps({"turnTokenUsage": {"inputTokens": i, "cachedInputTokens": c,
@@ -99,7 +99,8 @@ class OffloadTest(unittest.TestCase):
         con.execute("insert into orchestration_v2_projection_subagents values"
                     "('parent','child','2026-01-01T00:00:00.000Z','2026-01-01T00:12:00.000Z')")
         con.execute("insert into orchestration_v2_projection_provider_turns values"
-                    "('child','2026-01-01T00:01:00.000Z',?)", (usage(1000, 400, 50),))
+                    "('child','2026-01-01T00:01:00.000Z','2026-01-01T00:11:00.000Z',?)",
+                    (usage(1000, 400, 50),))
         con.commit()
         return con
 
@@ -120,27 +121,39 @@ class OffloadTest(unittest.TestCase):
         forced = self.json_cli("task-start", "--arm", "direct")
         self.assertFalse(forced["trial"])
 
-    def test_task_end_counts_followups_and_tokens(self):
+    def test_report_reads_followups_and_tokens_from_t3_state(self):
         con = self.make_db()
         con.execute("delete from orchestration_v2_projection_subagents")
         con.commit()
-        start = self.json_cli("task-start", "--pieces", "3")
-        soon = "strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 second')"
+        t = self.json_cli("task-start")["task"]
+        at = lambda off: f"strftime('%Y-%m-%dT%H:%M:%fZ','now','{off}')"
+        msg = "insert into orchestration_v2_projection_messages values('parent','user',{},?)"
         for by in ("user", "agent"):  # only your own messages count
-            con.execute(f"insert into orchestration_v2_projection_messages values('parent','user',{soon},?)",
-                        (json.dumps({"createdBy": by}),))
-        con.execute(f"insert into orchestration_v2_projection_subagents values('parent','child',{soon},{soon})")
+            con.execute(msg.format(at("+1 second")), (json.dumps({"createdBy": by}),))
+        con.execute(f"insert into orchestration_v2_projection_subagents values"
+                    f"('parent','child',{at('+1 second')},{at('+1 second')})")
+        # The parent turn that does the work began before task-start.
+        con.execute(f"insert into orchestration_v2_projection_provider_turns values"
+                    f"('parent',{at('-1 minute')},null,?)",
+                    (json.dumps({"turnTokenUsage": {"inputTokens": 100, "outputTokens": 10}}),))
+        con.commit()
+        time.sleep(1.2)
+        self.run_cli("task-end", t, "--thread", "parent")
+        self.assertNotIn("tokens", self.run_cli("report").stdout)  # parent turn still running
+        con.execute(f"update orchestration_v2_projection_provider_turns set completed_at={at('+0 second')} "
+                    "where thread_id='parent'")
+        con.execute(msg.format(at("+0 second")), (json.dumps({"createdBy": "user"}),))  # the rating
         con.commit()
         con.close()
-        time.sleep(1.2)
-        end = self.json_cli("task-end", start["task"], "--thread", "parent")
-        self.assertEqual(end["followups"], 1)
-        self.assertEqual(end["tokens"], 650)  # the child's 600 fresh + 50 out
-        self.assertIn("minutes", end)
+        time.sleep(0.1)
+        self.run_cli("rate", t, "usable", "better")
+        out = self.run_cli("report").stdout
+        self.assertIn("median 1 follow-ups", out)
+        self.assertIn("median 760 tokens", out)  # parent 110 + child 600 fresh + 50 out
 
     def test_rate_and_report_verdict(self):
         self.run_cli("task-end", "t999", ok=False)
-        results = {"skill": ("usable", "better"), "direct": ("fixed", "same")}
+        results = {"skill": ("usable", "better"), "direct": ("fixed",)}
         for _ in range(15):
             t = self.json_cli("task-start", "--pieces", "2")
             self.run_cli("task-end", t["task"])
@@ -158,7 +171,9 @@ class OffloadTest(unittest.TestCase):
         self.assertIn("verdict: simplify", self.run_cli("report").stdout)
 
     def test_report_drops_when_skill_is_worse(self):
-        results = {"skill": ("redone", "worse"), "direct": ("usable", "same")}
+        results = {"skill": ("redone", "worse"), "direct": ("usable",)}
+        t = self.json_cli("task-start", "--arm", "skill")
+        self.run_cli("rate", t["task"], "usable", ok=False)  # skill tasks need better/same/worse
         for _ in range(15):
             t = self.json_cli("task-start")
             self.run_cli("rate", t["task"], *results[t["arm"]])
