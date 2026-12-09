@@ -39,9 +39,12 @@ each harness to load the skills.
 | `xlsx` | Spreadsheets | Anthropic (Apache 2.0) |
 | `skill-creator` | Create, edit and evaluate skills | Anthropic (Apache 2.0) |
 
-`offload-task` keeps its call counters and model history outside the skill, in
-`~/.local/share/offload-task/` (`$XDG_DATA_HOME/offload-task`, or
-`$OFFLOAD_DATA`), so updating the skill keeps the data.
+`offload-task` keeps its call counters, run log and task log outside the skill,
+in `~/.local/share/offload-task/` (`$XDG_DATA_HOME/offload-task`, or
+`$OFFLOAD_DATA`), so updating the skill keeps the data. Its first 30 big tasks
+are a trial: one in three is done without the skill, and
+`python skills/offload-task/scripts/offload.py report` compares the two.
+Tests: `python -m unittest discover -s tests`.
 
 ## How install.sh works
 
