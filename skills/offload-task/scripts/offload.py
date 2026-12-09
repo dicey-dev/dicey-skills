@@ -253,7 +253,7 @@ def explore_agents(available):
 
 
 def cmd_next(args):
-    available = set(args.available.split(",")) if args.available else None
+    available = {m.strip() for m in args.available.split(",") if m.strip()} if args.available else None
     unknown = sorted(available - {m for ms in MODELS.values() for m in ms}) if available else []
     with locked():
         state = load_state()
@@ -327,7 +327,7 @@ def cmd_record(args):
         sys.exit("error: keep the note to one line of 160 characters or fewer")
     if (args.won or args.lost) and not args.peer:
         sys.exit("error: --won and --lost need --peer")
-    row = {"at": now(), "model": args.model, "effort": args.effort, "outcome": args.outcome,
+    row = {"at": now(), "model": args.model, "effort": args.effort.lower(), "outcome": args.outcome,
            "shape": args.shape}
     for key in ("task", "child", "peer"):
         if getattr(args, key):

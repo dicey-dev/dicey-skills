@@ -47,7 +47,7 @@ class OffloadTest(unittest.TestCase):
     def test_explore_uses_only_available_models_from_two_providers(self):
         for _ in range(2):
             self.run_cli("next")
-        out = self.json_cli("next", "--available", "haiku-5.5,gemini-4-neon,opus-5.5")
+        out = self.json_cli("next", "--available", "haiku-5.5, gemini-4-neon ,opus-5.5")
         self.assertEqual(out["branch"], "explore")
         models = {a["model"] for a in out["agents"]}
         self.assertEqual(len(models), 2)
@@ -70,7 +70,7 @@ class OffloadTest(unittest.TestCase):
 
     def test_record_and_history(self):
         self.legacy([("opus-5.5", "high", 24)])
-        self.run_cli("record", "haiku-5.5", "medium", "accepted", "--shape", "audit",
+        self.run_cli("record", "haiku-5.5", "Medium", "accepted", "--shape", "audit",
                      "--note", "skips full reads")
         self.run_cli("record", "haiku-5.5", "medium", "reworked", "--shape", "audit",
                      "--peer", "gpt-6.2-sol", "--lost")
