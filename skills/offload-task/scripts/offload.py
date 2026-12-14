@@ -49,11 +49,12 @@ T3_DB = Path(os.environ.get("T3_STATE_DB") or Path.home() / ".t3/userdata/statev
 # orchestrator_capabilities, and pass the ones it can run with --available.
 MODELS = {
     "anthropic": ["opus-5.5", "sonnet-5.5", "haiku-5.5"],
-    "openai": ["gpt-6.2-sol"],
+    "openai": ["gpt-6.1-sol", "gpt-6.3-astra"],
     "google": ["gemini-4-neon"],
 }
 # Relative price, cheapest first. A rough guide for exploit; edit when prices move.
-TIERS = {"haiku-5.5": 1, "sonnet-5.5": 2, "gemini-4-neon": 2, "opus-5.5": 3, "gpt-6.2-sol": 3}
+TIERS = {"haiku-5.5": 1, "sonnet-5.5": 2, "gemini-4-neon": 2,
+         "opus-5.5": 3, "gpt-6.1-sol": 3, "gpt-6.3-astra": 3}
 EFFORTS = ["medium", "high"]
 CYCLE = ["exploit", "exploit", "explore", "exploit", "exploit"]  # 1 in 5 explores
 EXPLORE_CAP = 5  # a model and effort with this many runs is no longer explored

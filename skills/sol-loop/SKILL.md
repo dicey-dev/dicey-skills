@@ -6,8 +6,8 @@ description: Use when the user says "sol loop".
 # sol-loop
 
 This is a workflow for making your code changes more correct before (or
-sometimes after) filing a pull request. tl;dr - use OpenAI's GPT Sol (falling
-back to Claude Opus when Sol isn't available) to review your code in a loop.
+sometimes after) filing a pull request. Use GPT-6.1 Sol (`gpt-6.1-sol`) to
+review your code in a loop. Fall back to Claude Opus if Sol is unavailable.
 
 Make the most minimal possible changes to appease the reviewer. Be careful
 of scope creep and don't be scared to push back.
@@ -45,8 +45,8 @@ missing or pre-failing checks in the brief.
 
 ## 2. Start reviewer
 
-In T3, call `orchestrator_capabilities`. Pick the latest reviewer model unless
-the user named a version. Do not hardcode an ID. Record provider, model, and
+In T3, call `orchestrator_capabilities` to resolve GPT-6.1 Sol or the reviewer
+the user explicitly requested. Record provider, model, and
 effort only if exposed. Use `delegate_task` every round (`role: "review"`,
 `mode: "async"`). Save `taskId`. New `clientRequestId` per round.
 `childThreadId` is storage, not the next target. Do not use

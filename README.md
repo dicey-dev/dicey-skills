@@ -28,7 +28,7 @@ each harness to load the skills.
 | `full-stop` | Say "full stop": like `full-send`, but leave the PR for you to merge | tstack |
 | `leaving-pr-comments` | Leave comments on GitHub | tstack |
 | `modernize` | Rebase an old PR and bring it up to date | tstack |
-| `sol-loop` | Say "sol loop": review changes with GPT Sol in a loop | tstack |
+| `sol-loop` | Say "sol loop": review changes with GPT-6.1 Sol in a loop | tstack |
 | `takeover` | Take over a PR, branch or agent thread | tstack |
 | `offload-task` | Say "big task": split work across subagents and track how each model does | This repo |
 | `t3-disk-cleanup` | Say "t3 cleanup time": find and safely remove unneeded git worktrees | This repo |
@@ -39,7 +39,9 @@ each harness to load the skills.
 | `xlsx` | Spreadsheets | Anthropic (Apache 2.0) |
 | `skill-creator` | Create, edit and evaluate skills | Anthropic (Apache 2.0) |
 
-`offload-task` keeps its call counters, run log and task log outside the skill,
+`offload-task` supports GPT-6.3 Astra (`gpt-6.3-astra`) and GPT-6.1 Sol
+(`gpt-6.1-sol`) alongside Claude and Gemini. It keeps its call counters,
+run log and task log outside the skill,
 in `~/.local/share/offload-task/` (`$XDG_DATA_HOME/offload-task`, or
 `$OFFLOAD_DATA`), so updating the skill keeps the data. Its first 30 big tasks
 are a trial: one in three is done without the skill, and
@@ -102,7 +104,7 @@ copies, and the personal `openai-quota-*` skills.
 ## Licenses
 
 The tstack skills come from [tstack](https://github.com/t3dotgg/tstack) by
-Theo Browne, under the MIT License, and match upstream commit
+Theo Browne, under the MIT License, and are based on upstream commit
 [`11e37a7`](https://github.com/t3dotgg/tstack/commit/11e37a7). `frontend-design`
 is MIT-licensed by Vipul Gupta. The Anthropic skills are under the Apache
 License 2.0. Each copied third-party skill folder includes its upstream license file. Keep those

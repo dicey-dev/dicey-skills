@@ -55,9 +55,27 @@ class OffloadTest(unittest.TestCase):
         self.assertTrue(models <= {"haiku-5.5", "gemini-4-neon", "opus-5.5"})
         self.assertEqual(len({a["effort"] for a in out["agents"]}), 1)
 
+    def test_openai_models_can_explore_with_another_provider(self):
+        for model in ("gpt-6.1-sol", "gpt-6.3-astra"):
+            cycle = [self.json_cli("next", "--available", f"{model},gemini-4-neon") for _ in range(5)]
+            self.assertNotIn("unknown", cycle[0])
+            pair = [r["agents"] for r in cycle if r["branch"] == "explore"]
+            self.assertEqual(len(pair), 1)
+            self.assertEqual({a["model"] for a in pair[0]}, {model, "gemini-4-neon"})
+            self.run_cli("record", model, "high", "accepted", "--shape", "audit")
+            self.assertIn(f"{model}/high tier 3", self.run_cli("history").stdout)
+
+    def test_openai_models_cannot_explore_together(self):
+        for _ in range(2):
+            self.run_cli("next")
+        out = self.json_cli("next", "--available", "gpt-6.1-sol,gpt-6.3-astra")
+        self.assertNotIn("unknown", out)
+        self.assertEqual(out["branch"], "exploit")
+        self.assertIn("explore skipped", out["note"])
+
     def test_explore_falls_back_to_exploit_when_pool_is_explored(self):
-        self.legacy([(m, e, 5) for m in ("opus-5.5", "sonnet-5.5", "haiku-5.5", "gpt-6.2-sol",
-                                         "gemini-4-neon") for e in ("medium", "high")])
+        self.legacy([(m, e, 5) for m in ("opus-5.5", "sonnet-5.5", "haiku-5.5", "gpt-6.1-sol",
+                                         "gpt-6.3-astra", "gemini-4-neon") for e in ("medium", "high")])
         for _ in range(2):
             self.run_cli("next")
         out = self.json_cli("next")
@@ -65,15 +83,15 @@ class OffloadTest(unittest.TestCase):
         self.assertIn("explore skipped", out["note"])
 
     def test_unknown_available_label_is_reported(self):
-        self.assertEqual(self.json_cli("next", "--available", "gpt-6.2-terra")["unknown"],
-                         ["gpt-6.2-terra"])
+        self.assertEqual(self.json_cli("next", "--available", "unknown-model")["unknown"],
+                         ["unknown-model"])
 
     def test_record_and_history(self):
         self.legacy([("opus-5.5", "high", 24)])
         self.run_cli("record", "haiku-5.5", "Medium", "accepted", "--shape", "audit",
                      "--note", "skips full reads")
         self.run_cli("record", "haiku-5.5", "medium", "reworked", "--shape", "audit",
-                     "--peer", "gpt-6.2-sol", "--lost")
+                     "--peer", "gpt-6.1-sol", "--lost")
         out = self.run_cli("history").stdout
         self.assertIn("haiku-5.5/medium tier 1: 2 runs, 50% accepted, 50% reworked, h2h 0-1", out)
         self.assertIn("skips full reads", out)
