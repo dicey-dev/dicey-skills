@@ -49,8 +49,9 @@ performs. You plan, decide, verify, and report. The children execute.
 
 3. **Pick an agent for each delegated attempt.** Call
    `orchestrator_capabilities` once per thread before `next`, and map what it
-   can run to the script's labels (`opus-5.5`, `sonnet-5.5`, `haiku-5.5`,
-   `gpt-6.2-sol`, `gemini-4-neon`). Run
+   can run to the script's labels. Use `gpt-6.1-sol` for GPT-6.1 Sol and
+   `gpt-6.3-astra` for GPT-6.3 Astra. The other labels are `opus-5.5`,
+   `sonnet-5.5`, `haiku-5.5` and `gemini-4-neon`. Run
    `python scripts/offload.py next --available <labels>` (comma-separated) once
    per piece attempt, retries included (an explore pair is one call), before
    choosing a model. If it prints labels under `unknown`, correct them for later
@@ -62,7 +63,7 @@ performs. You plan, decide, verify, and report. The children execute.
      runs and at least 80% accepted under this piece's shape (shapes are listed
      in step 7; the legacy lines don't count). Otherwise default to Haiku 5.5 on
      medium for searches, test runs, log triage and short scripts, Sonnet 5.5 on
-     high for code and technical work, and GPT-6.2 Sol on high for research and
+     high for code and technical work, and GPT-6.1 Sol on high for research and
      audits (Opus 5.5 on high if Sol is not available).
    - **explore**: the output lists two `agents` from different providers at one
      effort; run both on the same piece from the same starting state (the script
