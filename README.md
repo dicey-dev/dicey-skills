@@ -17,7 +17,7 @@ each harness to load the skills.
 
 ## Skills
 
-17 skills live under `skills/`, one folder each with a `SKILL.md`.
+18 skills live under `skills/`, one folder each with a `SKILL.md`.
 
 | Skill | Use it for | Source |
 | --- | --- | --- |
@@ -32,6 +32,7 @@ each harness to load the skills.
 | `takeover` | Take over a PR, branch or agent thread | tstack |
 | `offload-task` | Say "big task": split work across subagents and track how each model does | This repo |
 | `t3-disk-cleanup` | Say "t3 cleanup time": find and safely remove unneeded git worktrees | This repo |
+| `excalidraw-diagram` | Create and edit Excalidraw diagrams via Excaliself MCP or `.excalidraw` files | This repo |
 | `frontend-design` | Build distinctive, production-grade web interfaces | Vipul Gupta (MIT) |
 | `docx` | Word documents | Anthropic (Apache 2.0) |
 | `pdf` | PDF files | Anthropic (Apache 2.0) |
@@ -86,8 +87,8 @@ Notes:
 - `skills/`: the skills.
 - `install.sh`: the installer described above.
 - `inventory.json`: where each copied skill came from and the SHA-256 of each
-  file, recorded on 2026-11-15. `offload-task` and `t3-disk-cleanup` are not
-  listed because they were written here.
+  file, recorded on 2026-11-15. `offload-task`, `t3-disk-cleanup` and
+  `excalidraw-diagram` are not listed because they were written here.
 - `*-workspace/` folders hold local eval output from `skill-creator` and are
   git-ignored.
 
